@@ -62,6 +62,8 @@ class IndexBuilder:
         self.index_store.clear()
 
         files, filelist_incdirs, filelist_defines = self.scanner.scan()
+        lib_files = self.scanner.lib_files
+        lib_dirs = self.scanner.lib_dirs
         total_files = len(files)
         parsed_count = 0
         module_count = 0
@@ -118,12 +120,22 @@ class IndexBuilder:
                 logger.info(f"索引进度: {i+1}/{total_files} 文件, {module_count} 模块")
 
         logger.info(f"索引完成: {parsed_count}/{total_files} 文件, {module_count} 模块")
+        if total_files > 0 and parsed_count == 0:
+            logger.error(
+                f"索引构建失败: 扫描到 {total_files} 个文件但全部解析失败。"
+                "请检查 filelist 中的相对路径是否以工程根目录为基准，"
+                "或使用 -F 指定 filelist 所在目录为基准"
+            )
 
         if self.config.get("cache", {}).get("auto_save", True):
             self.index_store.save()
 
         # ── pyslang elaboration 步骤 ──
-        self._run_pyslang_elaboration(file_paths=files, filelist_incdirs=filelist_incdirs, filelist_defines=filelist_defines)
+        self._run_pyslang_elaboration(
+            file_paths=files, filelist_incdirs=filelist_incdirs,
+            filelist_defines=filelist_defines,
+            filelist_lib_files=lib_files, filelist_lib_dirs=lib_dirs,
+        )
 
         # ── Yosys 综合分析步骤 ──
         if yosys_enabled:
@@ -170,7 +182,9 @@ class IndexBuilder:
 
     def _run_pyslang_elaboration(self, file_paths: list = None, force: bool = False,
                                  filelist_incdirs: list[str] = None,
-                                 filelist_defines: dict[str, str] = None) -> None:
+                                 filelist_defines: dict[str, str] = None,
+                                 filelist_lib_files: list[str] = None,
+                                 filelist_lib_dirs: list[str] = None) -> None:
         """运行 pyslang elaboration 并提取增强数据
 
         Args:
@@ -178,6 +192,8 @@ class IndexBuilder:
             force: 是否强制重新运行（忽略缓存）
             filelist_incdirs: .f 文件中收集的 include 路径
             filelist_defines: .f 文件中收集的宏定义
+            filelist_lib_files: .f 文件中 -v 收集的库文件列表
+            filelist_lib_dirs: .f 文件中 -y 收集的库目录列表
         """
         pyslang_config = self.config.get("pyslang", {})
         if not pyslang_config.get("enabled", True):
@@ -190,6 +206,8 @@ class IndexBuilder:
 
         if file_paths is None:
             file_paths, filelist_incdirs, filelist_defines = self.scanner.scan()
+            filelist_lib_files = self.scanner.lib_files
+            filelist_lib_dirs = self.scanner.lib_dirs
 
         file_strs = [str(fp) for fp in file_paths]
         if not file_strs:
@@ -213,7 +231,11 @@ class IndexBuilder:
                 top_module=pyslang_config.get("top_module", ""),
             )
 
-            compilation = parser.parse_files(file_strs)
+            compilation = parser.parse_files(
+                file_strs,
+                lib_files=filelist_lib_files,
+                lib_dirs=filelist_lib_dirs,
+            )
             if not compilation:
                 logger.warning("pyslang 解析失败，无 elaboration 数据")
                 return
@@ -304,7 +326,12 @@ class IndexBuilder:
         if self._should_trigger_pyslang(all_changed):
             logger.info("变更涉及接口/结构，触发 pyslang elaboration")
             all_files, incdirs, defines = self.scanner.scan()
-            self._run_pyslang_elaboration(file_paths=all_files, filelist_incdirs=incdirs, filelist_defines=defines)
+            self._run_pyslang_elaboration(
+                file_paths=all_files, filelist_incdirs=incdirs,
+                filelist_defines=defines,
+                filelist_lib_files=self.scanner.lib_files,
+                filelist_lib_dirs=self.scanner.lib_dirs,
+            )
         else:
             logger.debug("变更不涉及接口/结构，跳过 pyslang elaboration")
 

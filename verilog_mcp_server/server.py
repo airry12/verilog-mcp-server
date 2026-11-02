@@ -174,6 +174,15 @@ def create_app(config: dict) -> FastMCP:
         total_signals = sum(len(m.signals) for m in modules)
         total_ports = sum(len(m.ports) for m in modules)
 
+        if store.module_count == 0:
+            searched = ", ".join(config.get("index", {}).get("paths", []) or [])
+            return (
+                "⚠️ 索引构建完成，但未索引到任何模块\n"
+                f"- 扫描路径: {searched}\n"
+                "- 请检查 filelist 中的相对路径是否以工程根目录为基准，"
+                "或使用 -F 指定 filelist 所在目录为基准"
+            )
+
         return (
             f"✅ 索引构建完成\n"
             f"- 模块: {store.module_count}\n"

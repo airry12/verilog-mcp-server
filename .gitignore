@@ -30,6 +30,9 @@ CLAUDE.md
 openspec/
 .claude/
 docs/
+!docs/
+docs/*
+!docs/IMPROVEMENT_PLAN.md
 
 # Non-source artifacts
 python/
