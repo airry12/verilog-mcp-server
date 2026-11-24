@@ -14,6 +14,7 @@ from typing import Optional
 
 from ..database.index_store import IndexStore
 from ..database.models import ModuleDef, InstanceDef, PortDef, SignalDef
+from ..naming import canonical_signal_name
 
 
 @dataclass
@@ -139,12 +140,12 @@ class CrossReference:
             list[UsageInfo]: 使用位置列表
         """
         results: list[UsageInfo] = []
-        target_lower = signal_name.lower()
+        target_lower = canonical_signal_name(signal_name).lower()
 
         for mod in self._index_store.get_all_modules():
             # 1. 端口定义
             for port in mod.ports:
-                if port.name.lower() == target_lower:
+                if canonical_signal_name(port.name).lower() == target_lower:
                     results.append(UsageInfo(
                         usage_type="port_declaration",
                         module_name=mod.name,
@@ -157,7 +158,7 @@ class CrossReference:
 
             # 2. 信号定义
             for sig in mod.signals:
-                if sig.name.lower() == target_lower:
+                if canonical_signal_name(sig.name).lower() == target_lower:
                     results.append(UsageInfo(
                         usage_type="signal_declaration",
                         module_name=mod.name,
@@ -210,12 +211,12 @@ class CrossReference:
             # 5. 例化端口连接
             for inst in mod.instances:
                 for formal_port, actual_signal in inst.port_connections.items():
-                    if target_lower == actual_signal.lower():
+                    if canonical_signal_name(actual_signal).lower() == target_lower:
                         child_mod = self._index_store.get_module(inst.module_type)
                         port_dir = ""
                         if child_mod:
                             for p in child_mod.ports:
-                                if p.name == formal_port:
+                                if canonical_signal_name(p.name) == canonical_signal_name(formal_port):
                                     port_dir = p.direction
                                     break
                         results.append(UsageInfo(
@@ -272,7 +273,7 @@ class CrossReference:
             direction = ""
             if child_mod:
                 for p in child_mod.ports:
-                    if p.name == formal_port:
+                    if canonical_signal_name(p.name) == canonical_signal_name(formal_port):
                         width = p.width_range
                         direction = p.direction
                         break
@@ -318,7 +319,7 @@ class CrossReference:
 
         port: Optional[PortDef] = None
         for p in mod.ports:
-            if p.name == port_name:
+            if canonical_signal_name(p.name) == canonical_signal_name(port_name):
                 port = p
                 break
 
@@ -386,7 +387,7 @@ class CrossReference:
 
         sig = None
         for s in mod.signals:
-            if s.name == signal_name:
+            if canonical_signal_name(s.name) == canonical_signal_name(signal_name):
                 sig = s
                 break
 
@@ -468,7 +469,7 @@ class CrossReference:
 
         sig = None
         for s in mod.signals:
-            if s.name == signal_name:
+            if canonical_signal_name(s.name) == canonical_signal_name(signal_name):
                 sig = s
                 break
 

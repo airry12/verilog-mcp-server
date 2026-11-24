@@ -3,7 +3,8 @@ Yosys 适配器 — 通过 pyosys Python API 调用 Yosys 综合工具
 
 Yosys 流水线（无需工艺库）：
   read_verilog -sv <files> → hierarchy -top <top> → proc →
-  fsm_detect → fsm_export → check → clk2fflogic → stat -json → write_json
+  fsm_detect → fsm_extract → fsm_export → check → clk2fflogic →
+  tee -o stat.json stat -json → write_json
 
 通过 pyosys (libyosys) 在进程内调用，无需外部二进制。
 """
@@ -28,11 +29,14 @@ _YOSYS_PASSES: list[tuple[str, bool]] = [
     ("read_verilog -sv {files}", False),
     ("hierarchy -top {top}", False),
     ("proc", False),
-    ("fsm_detect", False),
+    # -ignore-self-reset: 默认逻辑会跳过自复位状态机，导致漏检
+    ("fsm_detect -ignore-self-reset", False),
+    ("fsm_extract", False),
     ("fsm_export -o {output_dir}/fsm.kiss2", True),
     ("check -noinit", False),
     ("clk2fflogic", False),
-    ("stat -json {output_dir}/stat.json", True),
+    # yosys 0.52 的 stat -json 是开关标志（JSON 输出到日志），需用 tee 落盘
+    ("tee -q -o {output_dir}/stat.json stat -json", True),
     ("write_json {output_dir}/yosys_netlist.json", True),
 ]
 
@@ -222,11 +226,11 @@ class YosysAdapter(BaseEdaAdapter):
             parameters = cell_data.get("parameters", {})
             attributes = cell_data.get("attributes", {})
 
-            # 状态数
+            # 状态数：fsm_extract 写入 STATE_NUM（旧版本为 STATE_COUNT）
             state_count = 0
-            for key in ("\\STATE_COUNT", "STATE_COUNT", "NUM_STATES"):
+            for key in ("\\STATE_NUM", "STATE_NUM", "\\STATE_COUNT", "STATE_COUNT", "NUM_STATES"):
                 if key in parameters:
-                    state_count = int(parameters[key], 0)
+                    state_count = self._param_int(parameters[key])
                     break
 
             # 编码方式推断
@@ -241,7 +245,7 @@ class YosysAdapter(BaseEdaAdapter):
                 "state_count": state_count,
                 "encoding": encoding,
                 "transitions": transitions,
-                "source_file": attributes.get("\\src", ""),
+                "source_file": attributes.get("src", attributes.get("\\src", "")),
             }
         except Exception as e:
             logger.debug(f"提取 FSM 信息失败 ({cell_name}): {e}")
@@ -260,10 +264,9 @@ class YosysAdapter(BaseEdaAdapter):
             编码描述字符串
         """
         parameters = cell_data.get("parameters", {})
-        connections = cell_data.get("connections", {})
 
-        # 检查是否有编码相关参数
-        for key in ("\\ENCODING", "ENCODING", "\\FSM_ENCODING"):
+        # 显式编码属性（fsm_recode 等 pass 写入）
+        for key in ("\\ENCODING", "ENCODING", "\\FSM_ENCODING", "FSM_ENCODING"):
             if key in parameters:
                 enc = str(parameters[key]).lower()
                 if "one-hot" in enc or "onehot" in enc:
@@ -273,17 +276,17 @@ class YosysAdapter(BaseEdaAdapter):
                 elif "binary" in enc:
                     return "binary"
 
-        # 通过状态位宽推断
+        # $fsm cell 由 STATE_BITS 与状态数推断编码
         state_bits = 0
-        for conn_name, conn_data in connections.items():
-            if "state" in conn_name.lower() or "rst" in conn_name.lower():
-                if isinstance(conn_data, list) and len(conn_data) > 1:
-                    state_bits = len(conn_data) - 1
+        for key in ("\\STATE_BITS", "STATE_BITS"):
+            if key in parameters:
+                state_bits = self._param_int(parameters[key])
+                break
 
-        if state_bits > 0:
+        if state_bits > 0 and state_count > 0:
             if state_bits == state_count:
                 return "one-hot"
-            elif state_bits == state_count.bit_length():
+            elif state_bits == max(1, (state_count - 1).bit_length()):
                 return "binary"
             elif state_bits > state_count:
                 return "one-hot"
@@ -462,7 +465,7 @@ class YosysAdapter(BaseEdaAdapter):
             ct = cell_type.lower()
             if any(kw in ct for kw in ("lut", "$lut", "$_lut", "mux", "$mux", "$pmux")):
                 num_lut += count
-            elif any(kw in ct for kw in ("dff", "$dff", "$_dff", "$_ff", "sdff", "dffe", "dlatch", "$dlatch")):
+            elif any(kw in ct for kw in ("dff", "$dff", "$_dff", "$_ff", "$ff", "sdff", "dffe", "dlatch", "$dlatch")):
                 num_ff += count
             elif any(kw in ct for kw in ("mem", "$mem", "ram", "rom", "bram")):
                 num_memory += count
@@ -478,6 +481,21 @@ class YosysAdapter(BaseEdaAdapter):
             "num_memory": num_memory,
             "num_dsp": num_dsp,
         }
+
+    @staticmethod
+    def _param_int(value) -> int:
+        """解析 yosys JSON 参数值为整数（默认编码为二进制字符串）"""
+        if isinstance(value, int):
+            return value
+        if isinstance(value, str):
+            s = value.strip()
+            if s and set(s) <= {"0", "1"}:
+                return int(s, 2)
+            try:
+                return int(s, 0)
+            except ValueError:
+                return 0
+        return 0
 
     @staticmethod
     def _output_files_exist(output_dir: str) -> bool:

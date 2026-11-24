@@ -10,6 +10,7 @@ from typing import Optional
 
 from ..database.index_store import IndexStore
 from ..database.models import ModuleDef, PortDef, SignalDef
+from ..naming import canonical_signal_name, signal_names_equal
 
 
 @dataclass
@@ -207,7 +208,7 @@ class DataflowTracer:
                     if child_mod:
                         port_idx = -1
                         for i, p in enumerate(child_mod.ports):
-                            if p.name == port_name:
+                            if signal_names_equal(p.name, port_name):
                                 port_idx = i
                                 break
                         if port_idx >= 0:
@@ -353,7 +354,7 @@ class DataflowTracer:
                     if child_mod:
                         port_idx = -1
                         for i, p in enumerate(child_mod.ports):
-                            if p.name == signal_name:
+                            if signal_names_equal(p.name, signal_name):
                                 port_idx = i
                                 break
                         if port_idx >= 0:
@@ -396,7 +397,7 @@ class DataflowTracer:
             return
         for inst in mod.instances:
             for formal_port, actual_signal in inst.port_connections.items():
-                if actual_signal == signal_name:
+                if signal_names_equal(actual_signal, signal_name):
                     child_mod = self._index_store.get_module(inst.module_type)
                     if child_mod:
                         child_port = self._get_port(child_mod, formal_port)
@@ -423,7 +424,7 @@ class DataflowTracer:
 
     def _trace_assign_rhs(self, parent, signal_name, module_name, instance_path, mod, depth, max_depth, drv, visited):
         for assign in mod.assignments:
-            if assign.lhs == signal_name:
+            if signal_names_equal(assign.lhs, signal_name):
                 rhs_signals = self._extract_signal_names(assign.rhs)
                 for rhs_sig in rhs_signals:
                     child = TraceNode(
@@ -444,7 +445,8 @@ class DataflowTracer:
                     delim = "<=" if "<=" in stmt else "="
                     parts = stmt.split(delim, 1)
                     lhs = parts[0].strip()
-                    if lhs == signal_name or lhs.endswith(f".{signal_name}"):
+                    if (signal_names_equal(lhs, signal_name)
+                            or lhs.endswith(f".{signal_name}")):
                         rhs = parts[1].strip().rstrip(";")
                         rhs_signals = self._extract_signal_names(rhs)
                         for rhs_sig in rhs_signals:
@@ -460,20 +462,24 @@ class DataflowTracer:
     # ── 辅助方法 ──
 
     def _is_port(self, mod: ModuleDef, name: str) -> bool:
-        return any(p.name == name for p in mod.ports)
+        target = canonical_signal_name(name)
+        return any(canonical_signal_name(p.name) == target for p in mod.ports)
 
     def _get_port(self, mod: ModuleDef, name: str) -> Optional[PortDef]:
+        target = canonical_signal_name(name)
         for p in mod.ports:
-            if p.name == name:
+            if canonical_signal_name(p.name) == target:
                 return p
         return None
 
     def _is_signal(self, mod: ModuleDef, name: str) -> bool:
-        return any(s.name == name for s in mod.signals)
+        target = canonical_signal_name(name)
+        return any(canonical_signal_name(s.name) == target for s in mod.signals)
 
     def _get_signal(self, mod: ModuleDef, name: str) -> Optional[SignalDef]:
+        target = canonical_signal_name(name)
         for s in mod.signals:
-            if s.name == name:
+            if canonical_signal_name(s.name) == target:
                 return s
         return None
 

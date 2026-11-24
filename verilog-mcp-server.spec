@@ -1,4 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
+import sys
+
 from PyInstaller.utils.hooks import collect_all
 
 datas = [
@@ -71,6 +74,19 @@ try:
     datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 except Exception:
     pass  # pyosys 未安装时跳过
+
+# pyosys/libyosys.so 的外部依赖不在包内，且 CentOS 8 系统库版本过低
+# （无 boost_python312、libstdc++ 仅到 GLIBCXX_3.4.25），需从 conda 环境显式收集。
+_pyosys_deps = [
+    'libboost_python312.so.1.85.0',
+    'libboost_system.so.1.85.0',
+    'libboost_filesystem.so.1.85.0',
+    'libstdc++.so.6',
+]
+for _lib in _pyosys_deps:
+    _path = os.path.join(sys.prefix, 'lib', _lib)
+    if os.path.exists(_path):
+        binaries.append((_path, '.'))
 
 
 a = Analysis(

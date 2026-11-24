@@ -8,6 +8,7 @@ from typing import Optional
 
 from .verilog_parser import get_node_text, find_child
 from ..database.models import PortDef
+from ..naming import canonical_signal_name
 
 logger = logging.getLogger(__name__)
 
@@ -55,8 +56,10 @@ class PortExtractor:
                 child = list_of_ports.child(i)
                 if child.kind() == "port":
                     name_node = find_child(child, "simple_identifier")
+                    if name_node is None:
+                        name_node = find_child(child, "escaped_identifier")
                     if name_node:
-                        port_names.append(get_node_text(name_node, source_text))
+                        port_names.append(canonical_signal_name(get_node_text(name_node, source_text)))
 
         # 2. 从 module_item 扫描 port_declaration 和 data_declaration
         port_info: dict[str, dict] = {name: {"direction": "inout", "var_type": "", "width_range": None, "signed": False}
@@ -137,7 +140,7 @@ class PortExtractor:
         return width_range, var_type, signed
 
     def _collect_nonansi_ident_names(self, node, source_text: str) -> list[str]:
-        """收集 list_of_port_identifiers 中的 simple_identifier 名称"""
+        """收集 list_of_port_identifiers 中的端口名（含转义标识符）"""
         names = []
         list_idents = find_child(node, "list_of_port_identifiers")
         if list_idents is None:
@@ -149,8 +152,8 @@ class PortExtractor:
                 return
             if n.kind() in ("packed_dimension", "unpacked_dimension"):
                 return
-            if n.kind() == "simple_identifier":
-                names.append(get_node_text(n, source_text))
+            if n.kind() in ("simple_identifier", "escaped_identifier"):
+                names.append(canonical_signal_name(get_node_text(n, source_text)))
             for ci in range(n.child_count()):
                 _collect(n.child(ci), depth + 1)
 
@@ -222,8 +225,8 @@ class PortExtractor:
                         description = f"interface:{hdr_text}"
                         var_type = "interface"
 
-            elif child.kind() == "simple_identifier":
-                name = get_node_text(child, source_text)
+            elif child.kind() in ("simple_identifier", "escaped_identifier"):
+                name = canonical_signal_name(get_node_text(child, source_text))
 
         if name:
             return PortDef(
@@ -256,11 +259,11 @@ class PortExtractor:
                 else:
                     iface_type += f".{text}"
 
-        # 从 ansi_port_declaration 中提取端口名（header 之后的 simple_identifier）
+        # 从 ansi_port_declaration 中提取端口名（header 之后的标识符）
         for j in range(iface_header_idx + 1, ansi_port_node.child_count()):
             child = ansi_port_node.child(j)
-            if child.kind() == "simple_identifier":
-                port_name = get_node_text(child, source_text)
+            if child.kind() in ("simple_identifier", "escaped_identifier"):
+                port_name = canonical_signal_name(get_node_text(child, source_text))
                 break
 
         return iface_type, port_name

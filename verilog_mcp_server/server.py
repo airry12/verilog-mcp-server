@@ -304,6 +304,11 @@ def main():
         help="启动时强制全量重建索引（忽略已有缓存）"
     )
     parser.add_argument(
+        "--build-only",
+        action="store_true",
+        help="仅构建/更新索引后退出，不启动 MCP 服务"
+    )
+    parser.add_argument(
         "--yosys",
         action="store_true",
         help="build 阶段启用 Yosys 综合分析（需同时指定 --top）"
@@ -350,15 +355,20 @@ def main():
         index_store = app._index_store
         builder = IndexBuilder(config, index_store)
         builder.build(yosys_enabled=args.yosys)
-    elif args.build:
+    elif args.build or args.build_only:
         index_store = app._index_store
         builder = IndexBuilder(config, index_store)
         if index_store.module_count > 0:
-            logger.info("--build 模式: 检测到已有索引，执行增量更新")
+            logger.info("检测到已有索引，执行增量更新")
             builder.build_incremental()
         else:
-            logger.info("--build 模式: 无已有索引，执行全量构建")
+            logger.info("无已有索引，执行全量构建")
             builder.build(yosys_enabled=args.yosys)
+
+    # --build-only：索引已落盘，直接退出，不进入 stdio 服务循环
+    if args.build_only:
+        logger.info("--build-only 模式: 索引已保存，跳过启动 MCP 服务器")
+        return
 
     # 启动 MCP 服务器（使用 stdio 传输）
     logger.info("启动 Verilog MCP 服务器 (stdio)...")

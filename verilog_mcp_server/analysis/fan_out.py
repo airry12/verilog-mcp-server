@@ -11,6 +11,7 @@ from .fan_in import (
 )
 
 from ..database.models import ModuleDef
+from ..naming import canonical_signal_name, signal_names_equal
 
 
 class DataflowTracer(_BaseTracer):
@@ -98,7 +99,7 @@ class DataflowTracer(_BaseTracer):
             return
         for inst in mod.instances:
             for formal_port, actual_signal in inst.port_connections.items():
-                if actual_signal == signal_name:
+                if signal_names_equal(actual_signal, signal_name):
                     child_mod = self._index_store.get_module(inst.module_type)
                     if child_mod:
                         child_port = self._get_port(child_mod, formal_port)
@@ -120,7 +121,7 @@ class DataflowTracer(_BaseTracer):
     def _trace_assign_lhs_fan_out(self, parent, signal_name, module_name, instance_path, mod, depth, max_depth, load, visited):
         for assign in mod.assignments:
             rhs_sigs = self._extract_signal_names(assign.rhs)
-            if signal_name in rhs_sigs:
+            if canonical_signal_name(signal_name) in rhs_sigs:
                 child = TraceNode(
                     signal_name=assign.lhs, module_name=module_name,
                     instance_path=instance_path, role="assign_lhs",
@@ -135,7 +136,11 @@ class DataflowTracer(_BaseTracer):
     def _trace_always_lhs_fan_out(self, parent, signal_name, module_name, instance_path, mod, depth, max_depth, load, visited):
         for always in mod.always_blocks:
             sens_list = always.sensitivity_list
-            if signal_name in sens_list.replace("posedge ", "").replace("negedge ", "").split(" or "):
+            sens_sigs = {
+                canonical_signal_name(s.strip())
+                for s in sens_list.replace("posedge ", "").replace("negedge ", "").split(" or ")
+            }
+            if canonical_signal_name(signal_name) in sens_sigs:
                 for stmt in always.statements:
                     if "=" in stmt or "<=" in stmt:
                         delim = "<=" if "<=" in stmt else "="

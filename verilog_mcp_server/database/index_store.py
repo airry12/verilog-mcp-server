@@ -16,6 +16,7 @@ from .models import (
     MacroExpansionInfo, ElaborationReport,
 )
 from .sqlite_backend import SQLiteBackend
+from ..naming import canonical_signal_name
 
 logger = logging.getLogger(__name__)
 
@@ -261,7 +262,12 @@ class IndexStore:
         return results
 
     def search_signals(self, signal_name: str, module_name: Optional[str] = None) -> list[tuple[ModuleDef, str]]:
-        """按信号名搜索，可选限定模块范围"""
+        """按信号名搜索，可选限定模块范围
+
+        查询统一按 canonical 形式处理，因此 \\u_core/reg_q 、u_core/reg_q 、
+        u_core/reg_q [0] 都能命中同一个网络。
+        """
+        signal_name = canonical_signal_name(signal_name)
         results = []
         if self._db:
             # 精确匹配
@@ -485,12 +491,10 @@ class IndexStore:
     # ── Elaboration Data Operations ──
 
     def save_elab_instances(self, instances: list[ElaboratedInstanceDef]) -> None:
-        """批量保存 elaborated 实例"""
+        """批量保存 elaborated 实例（单事务）"""
         if not self._db:
             return
-        self._db.clear_elaborated_instances()
-        for inst in instances:
-            self._db.save_elaborated_instance(inst)
+        self._db.replace_elaborated_instances(instances)
         logger.info(f"已保存 {len(instances)} 个 elaborated 实例")
 
     def get_elab_instances(self, module_type: str | None = None) -> list[ElaboratedInstanceDef]:
@@ -502,12 +506,10 @@ class IndexStore:
         return self._db.get_all_elaborated_instances()
 
     def save_resolved_signals(self, signals: list[ResolvedSignalDef]) -> None:
-        """批量保存参数求值后的信号"""
+        """批量保存参数求值后的信号（单事务）"""
         if not self._db:
             return
-        self._db.clear_resolved_signals()
-        for sig in signals:
-            self._db.save_resolved_signal(sig)
+        self._db.replace_resolved_signals(signals)
         logger.info(f"已保存 {len(signals)} 个 resolved 信号")
 
     def get_resolved_signals(self, module_name: str | None = None) -> list[ResolvedSignalDef]:

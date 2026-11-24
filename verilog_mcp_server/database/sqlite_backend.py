@@ -523,6 +523,28 @@ class SQLiteBackend:
         )
         self._conn.commit()
 
+    def replace_elaborated_instances(self, instances: list[ElaboratedInstanceDef]) -> None:
+        """单事务替换全部 elaborated 实例（DELETE + executemany + 一次 commit）"""
+        rows = [
+            (
+                inst.instance_name, inst.module_type, inst.hierarchical_path,
+                inst.parent_module, 1 if inst.is_generated else 0,
+                inst.generate_condition, inst.generate_source,
+                inst.file_path, inst.line,
+            )
+            for inst in instances
+        ]
+        with self._conn:
+            self._conn.execute("DELETE FROM elaborated_instances")
+            if rows:
+                self._conn.executemany(
+                    """INSERT INTO elaborated_instances
+                       (instance_name, module_type, hierarchical_path, parent_module,
+                        is_generated, generate_condition, generate_source, file_path, line)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    rows,
+                )
+
     def get_elaborated_instances_by_module(self, module_type: str) -> list[ElaboratedInstanceDef]:
         cur = self._conn.execute(
             "SELECT * FROM elaborated_instances WHERE module_type = ?",
@@ -552,6 +574,26 @@ class SQLiteBackend:
             ),
         )
         self._conn.commit()
+
+    def replace_resolved_signals(self, signals: list[ResolvedSignalDef]) -> None:
+        """单事务替换全部 resolved 信号（DELETE + executemany + 一次 commit）"""
+        rows = [
+            (
+                sig.name, sig.module_name, sig.var_type, sig.original_width,
+                sig.resolved_width, sig.resolved_bit_width, 1 if sig.is_signed else 0,
+            )
+            for sig in signals
+        ]
+        with self._conn:
+            self._conn.execute("DELETE FROM resolved_signals")
+            if rows:
+                self._conn.executemany(
+                    """INSERT INTO resolved_signals
+                       (name, module_name, var_type, original_width, resolved_width,
+                        resolved_bit_width, is_signed)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    rows,
+                )
 
     def get_resolved_signals_by_module(self, module_name: str) -> list[ResolvedSignalDef]:
         cur = self._conn.execute(

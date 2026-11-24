@@ -8,6 +8,7 @@ from typing import Optional
 
 from .verilog_parser import get_node_text, get_node_line, iter_module_body_deep
 from ..database.models import SignalDef, AlwaysBlockInfo, AssignmentInfo, DriverInfo, LoadInfo
+from ..naming import canonical_signal_name
 
 logger = logging.getLogger(__name__)
 
@@ -108,15 +109,19 @@ class SignalExtractor:
         return signals
 
     def _extract_names_from_assignments(self, list_node, source_text: str) -> list[str]:
-        """从 list_of_*_decl_assignments 中提取变量名"""
+        """从 list_of_*_decl_assignments 中提取变量名
+
+        网表里的层次名/总线名常写作转义标识符（如 \\u_core/reg_q ），
+        tree-sitter 对应节点类型为 escaped_identifier。
+        """
         names = []
         for i in range(list_node.child_count()):
             child = list_node.child(i)
             if child.kind() in ("net_decl_assignment", "variable_decl_assignment"):
                 for j in range(child.child_count()):
                     gc = child.child(j)
-                    if gc.kind() == "simple_identifier":
-                        names.append(get_node_text(gc, source_text))
+                    if gc.kind() in ("simple_identifier", "escaped_identifier"):
+                        names.append(canonical_signal_name(get_node_text(gc, source_text)))
         return names
 
     # ── Assignments ──

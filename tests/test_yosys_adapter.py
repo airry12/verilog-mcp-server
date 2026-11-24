@@ -268,11 +268,11 @@ class TestYosysAdapter:
         """_YOSYS_PASSES includes all required yosys passes."""
         from verilog_mcp_server.eda.yosys_adapter import _YOSYS_PASSES
 
-        pass_names = [p[0].split()[0] for p in _YOSYS_PASSES]
+        pass_cmds = [p[0] for p in _YOSYS_PASSES]
         required = ["read_verilog", "hierarchy", "proc", "fsm_detect",
-                    "check", "clk2fflogic", "stat", "write_json"]
+                    "check", "clk2fflogic", "stat -json", "write_json"]
         for r in required:
-            assert r in pass_names, f"Missing pass: {r}"
+            assert any(r in cmd for cmd in pass_cmds), f"Missing pass: {r}"
 
     def test_try_import_caches_result(self):
         """_try_import caches the import result."""

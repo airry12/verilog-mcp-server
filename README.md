@@ -28,6 +28,12 @@ verilog-mcp-server --build -f project.f --top soc
 
 # 强制全量重建
 verilog-mcp-server --rebuild -p /path/to/rtl/project
+
+# 只构建/更新索引后退出（不启动 MCP 服务，适合 agent 先建索引）
+verilog-mcp-server --build-only -f project.f --top soc
+
+# 强制全量重建后退出
+verilog-mcp-server --build-only --rebuild -f project.f --top soc
 ```
 
 ### CLI 参数
@@ -38,8 +44,9 @@ verilog-mcp-server --rebuild -p /path/to/rtl/project
 | `-p, --paths` | 要索引的项目路径（覆盖配置） |
 | `-f, --filelist` | 指定 .f 文件列表路径（支持多个） |
 | `-t, --top` | 指定顶层模块名 |
-| `--build` | 启动时构建索引（增量更新） |
-| `--rebuild` | 启动时强制全量重建 |
+| `--build` | 启动时构建索引（增量更新），随后启动 MCP 服务 |
+| `--rebuild` | 启动时强制全量重建索引，随后启动 MCP 服务 |
+| `--build-only` | 仅构建/更新索引后退出，不启动 MCP 服务；可配合 `--rebuild` 使用 |
 | `--cache` | 缓存文件路径 |
 | `--log-level` | 日志级别 (DEBUG/INFO/WARNING/ERROR) |
 

@@ -144,3 +144,52 @@ class TestElaborationReportOperations:
     def test_no_reports(self, db):
         latest = db.get_latest_elaboration_report()
         assert latest is None
+
+
+class TestBulkReplace:
+    def test_replace_resolved_signals(self, db):
+        # 旧数据应被整体替换
+        db.save_resolved_signal(
+            ResolvedSignalDef(name="old", module_name="top")
+        )
+        signals = [
+            ResolvedSignalDef(
+                name=f"s{i}", module_name="top",
+                resolved_width=f"logic[{i}:0]", resolved_bit_width=i + 1,
+            )
+            for i in range(100)
+        ]
+        db.replace_resolved_signals(signals)
+
+        results = db.get_all_resolved_signals()
+        assert len(results) == 100
+        assert {r.name for r in results} == {s.name for s in signals}
+        assert "old" not in {r.name for r in results}
+
+        # 空列表等价于清空
+        db.replace_resolved_signals([])
+        assert db.get_all_resolved_signals() == []
+
+    def test_replace_elaborated_instances(self, db):
+        db.save_elaborated_instance(
+            ElaboratedInstanceDef(
+                instance_name="old", module_type="child",
+                hierarchical_path="top.old",
+            )
+        )
+        instances = [
+            ElaboratedInstanceDef(
+                instance_name=f"u{i}", module_type="child",
+                hierarchical_path=f"top.u{i}", is_generated=(i % 2 == 0),
+            )
+            for i in range(100)
+        ]
+        db.replace_elaborated_instances(instances)
+
+        results = db.get_all_elaborated_instances()
+        assert len(results) == 100
+        assert {r.instance_name for r in results} == {i.instance_name for i in instances}
+        assert "old" not in {r.instance_name for r in results}
+
+        db.replace_elaborated_instances([])
+        assert db.get_all_elaborated_instances() == []

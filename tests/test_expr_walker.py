@@ -40,3 +40,10 @@ class TestExtractSignalRefs:
     def test_dedup_preserves_order(self):
         result = extract_signal_refs("a + b + a")
         assert result == ["a", "b"]
+
+    def test_escaped_hierarchical_identifier(self):
+        # DC 网表常见写法：转义名 + 空白 + 位选
+        assert extract_signal_refs(r"\u_core/reg_q [0]") == ["u_core/reg_q"]
+
+    def test_escaped_identifier_keeps_brackets(self):
+        assert extract_signal_refs(r"\pre_reg[0]") == ["pre_reg[0]"]
